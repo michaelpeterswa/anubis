@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Expose [pprof endpoints](https://pkg.go.dev/net/http/pprof) on the metrics listener to enable profiling Anubis in production.
 - fix: prevent nil pointer panic in challenge validation when threshold rules match during PassChallenge (#1463)
+- fix: `RemoteXRealIP` middleware no longer overwrites `X-Real-Ip` when it was already set by `XForwardedForToXRealIP` from `X-Forwarded-For`, fixing compatibility with Envoy-based ingresses (e.g. Cilium Gateway API) that set XFF but not X-Real-Ip ([#1270](https://github.com/TecharoHQ/anubis/issues/1270))
+- fix: `CustomRealIPHeader` middleware now stores the parsed IP in the request context so that `internal.RealIP()` works correctly when using a custom header
 - Instruct reverse proxies to not cache error pages.
 - Fixed mixed tab/space indentation in Caddy documentation code block
 - Improve error messages and fix broken REDIRECT_DOMAINS link in docs ([#1193](https://github.com/TecharoHQ/anubis/issues/1193))

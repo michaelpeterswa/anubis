@@ -57,13 +57,22 @@ func CustomRealIPHeader(customRealIPHeaderValue string, next http.Handler) http.
 	}
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		r.Header.Set("X-Real-IP", r.Header.Get(customRealIPHeaderValue))
+		ip := r.Header.Get(customRealIPHeaderValue)
+		r.Header.Set("X-Real-IP", ip)
+		if addr, err := netip.ParseAddr(ip); err == nil {
+			r = r.WithContext(context.WithValue(r.Context(), realIPKey{}, addr))
+		}
 		next.ServeHTTP(w, r)
 	})
 }
 
 // RemoteXRealIP sets the X-Real-Ip header to the request's real IP if
-// the setting is enabled by the user.
+// the setting is enabled by the user. It acts as a fallback and will
+// not overwrite an X-Real-Ip header that was already set by a prior
+// middleware (e.g. XForwardedForToXRealIP). This ensures that when
+// running behind a proxy that sets X-Forwarded-For but not X-Real-Ip
+// (such as Cilium Gateway API / Envoy), the XFF-derived client IP
+// takes priority over RemoteAddr (which would be the proxy's IP).
 func RemoteXRealIP(useRemoteAddress bool, bindNetwork string, next http.Handler) http.Handler {
 	if !useRemoteAddress {
 		slog.Debug("skipping middleware, useRemoteAddress is empty")
@@ -74,19 +83,23 @@ func RemoteXRealIP(useRemoteAddress bool, bindNetwork string, next http.Handler)
 		// For local sockets there is no real remote address but the localhost
 		// address should be sensible.
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			r.Header.Set("X-Real-Ip", "127.0.0.1")
+			if r.Header.Get("X-Real-Ip") == "" {
+				r.Header.Set("X-Real-Ip", "127.0.0.1")
+			}
 			next.ServeHTTP(w, r)
 		})
 	}
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		host, _, err := net.SplitHostPort(r.RemoteAddr)
-		if err != nil {
-			panic(err) // this should never happen
-		}
-		r.Header.Set("X-Real-Ip", host)
-		if addr, err := netip.ParseAddr(host); err == nil {
-			r = r.WithContext(context.WithValue(r.Context(), realIPKey{}, addr))
+		if r.Header.Get("X-Real-Ip") == "" {
+			host, _, err := net.SplitHostPort(r.RemoteAddr)
+			if err != nil {
+				panic(err) // this should never happen
+			}
+			r.Header.Set("X-Real-Ip", host)
+			if addr, err := netip.ParseAddr(host); err == nil {
+				r = r.WithContext(context.WithValue(r.Context(), realIPKey{}, addr))
+			}
 		}
 		next.ServeHTTP(w, r)
 	})
